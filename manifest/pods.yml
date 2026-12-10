@@ -12,13 +12,32 @@ spec:
       labels:
         app: postman-toolbox
     spec:
+      automountServiceAccountToken: false   # app makes no Kubernetes API calls
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000                      # 'node' user in node:alpine
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: postman-toolbox
           image: 005904641462.dkr.ecr.us-east-2.amazonaws.com/postman-toolbox:latest
           ports:
             - containerPort: 3001
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp                # validation work dirs (os.tmpdir())
           env:
             - name: ENABLE_SERVER_AI
               value: "true"
             - name: TRUST_PROXY_HOPS
               value: "1"          # ALB is in front, so trust one proxy hop for real client IPs
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
