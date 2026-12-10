@@ -4,7 +4,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const helmet = require('helmet')
-const validate = require('./lib/spectral').validate
+const { runValidation } = require('./lib/sandbox')
 const writeFunctions = require('./lib/spectral').writeFunctions
 const rateLimit = require('express-rate-limit')
 const { OpenAI } = require('openai')
@@ -237,6 +237,10 @@ app.post('/api/generate', requireSameOrigin, apiLimiter, express.json({ limit: '
   }
 })
 
+// Error text can embed server filesystem paths (temp work dir, app root); never return those.
+const scrubPaths = (text, workDir) => [workDir, os.tmpdir(), __dirname]
+  .reduce((out, p) => out.split(p).join('<path>'), text)
+
 app.post('/validate', requireSameOrigin, validateLimiter, validateBodyParser, (req, res) => {
   let spectralRule = req.body.spectralRule
   let openApiSpec = req.body.openApiSpec
@@ -245,7 +249,7 @@ app.post('/validate', requireSameOrigin, validateLimiter, validateBodyParser, (r
   const workDir = path.join(os.tmpdir(), `spectral-${uuidv4()}`)
 
   return writeFunctions(customFunctions, workDir)
-    .then(() => validate(spectralRule, openApiSpec, workDir))
+    .then(() => runValidation({ ruleset: spectralRule, openapi: openApiSpec, workDir }))
     .then(result => {
       console.log(new Date(), 'Validation Status: 200')
       res.status(200).json(result)
@@ -254,7 +258,7 @@ app.post('/validate', requireSameOrigin, validateLimiter, validateBodyParser, (r
       console.log(new Date(), 'Validation Status: 500')
       res.status(500).json({
         error: 500,
-        message: err.toString()
+        message: scrubPaths(err.toString(), workDir)
       })
     })
     .finally(() => {

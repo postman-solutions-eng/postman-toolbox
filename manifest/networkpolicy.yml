@@ -1,0 +1,44 @@
+# Requires a CNI that enforces NetworkPolicy (VPC CNI network policy support, Calico or Cilium).
+# The validation sandbox child shares this pod's network, so egress is restricted at pod level:
+# DNS + HTTPS to the public internet only (api.openai.com), never private/link-local ranges
+# (VPC, cluster services, instance metadata at 169.254.169.254).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postman-toolbox
+spec:
+  podSelector:
+    matchLabels:
+      app: postman-toolbox
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 3001       # ALB (target-type: ip) -> pod
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - protocol: TCP
+          port: 443
